@@ -78,19 +78,6 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .step button:active{background:#2b3444}
 .val{min-width:58px;text-align:center;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
 
-/* ── move names ── */
-.namebox{background:var(--panel);border-radius:14px;padding:11px 13px 12px;display:flex;flex-direction:column;gap:7px}
-.nbhd{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--faint);font-weight:600}
-.nbhd button{font-size:11.5px;color:var(--faint);padding:4px 9px;border-radius:7px;background:var(--panel2)}
-.nbhd button:active{color:var(--txt)}
-.nrow{display:flex;align-items:center;gap:9px}
-.nnum{width:20px;height:20px;border-radius:6px;background:var(--panel2);color:var(--faint);
-  font-size:10.5px;font-weight:700;display:grid;place-items:center;flex:none}
-.nrow input{flex:1;min-width:0;background:var(--panel2);border:1px solid transparent;border-radius:9px;
-  padding:8px 11px;font-size:14px;color:var(--txt);font-family:inherit;outline:none}
-.nrow input:focus{border-color:#3b4557;background:#212938}
-.nrow input::placeholder{color:#4d5969}
-
 /* ── presets ── */
 .psets{display:flex;gap:7px;overflow-x:auto;padding:14px 0 2px;scrollbar-width:none}
 .psets::-webkit-scrollbar{display:none}
@@ -198,7 +185,6 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
         <div class="rname">휴식 <span class="rhint">동작 사이</span></div><div class="step"></div></div>
       <div class="row" data-k="moves"><div class="dot" style="background:#64748b"></div>
         <div class="rname">동작 <span class="rhint">한 라운드당</span></div><div class="step"></div></div>
-      <div class="namebox" id="namebox"></div>
       <div class="row" data-k="rounds"><div class="dot" style="background:#60a5fa"></div>
         <div class="rname">라운드</div><div class="step"></div></div>
       <div class="row" data-k="roundRest"><div class="dot" style="background:var(--rrest)"></div>
@@ -257,15 +243,19 @@ var LS = {
   set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 };
 
-var DEF = {prep:10, work:45, rest:15, moves:3, rounds:3, roundRest:30, names:[]};
+var DEF = {prep:10, work:45, rest:15, moves:3, rounds:3, roundRest:30};
 var S   = Object.assign({}, DEF, LS.get('it.settings',{}));
 var SND = LS.get('it.sound','voice');
 var LOG = LS.get('it.log',[]);          // [{date:'YYYY-MM-DD', sec, rounds, moves, work, rest, done, ts}]
 var PS  = LS.get('it.presets',[
-  {n:'타바타', s:{prep:10,work:20,rest:10,moves:8,rounds:4,roundRest:60}},
-  {n:'HIIT 45', s:{prep:10,work:45,rest:15,moves:3,rounds:3,roundRest:30}},
-  {n:'코어 30', s:{prep:5,work:30,rest:10,moves:5,rounds:2,roundRest:45}}
+  {n:'타바타', s:{prep:10,work:20,rest:10,moves:8,rounds:4,roundRest:60}}
 ]);
+if(!LS.get('it.clean2',false)){
+  PS = PS.filter(function(p){ return p && p.n!=='HIIT 45' && p.n!=='코어 30'; });
+  PS.forEach(function(p){ if(p.s) delete p.s.names; });
+  LS.set('it.presets',PS); LS.set('it.clean2',true);
+}
+if('names' in S){ delete S.names; LS.set('it.settings',S); }
 
 var LIM = {prep:[0,300,5], work:[5,600,5], rest:[0,300,5], moves:[1,20,1], rounds:[1,30,1], roundRest:[0,600,5]};
 var COL = {prep:'#38bdf8', work:'#4ade80', rest:'#fbbf24', roundRest:'#a78bfa', done:'#f472b6'};
@@ -304,23 +294,10 @@ function buildPlan(s){
 }
 var PLAN = buildPlan(S);
 function workSec(){ return S.work*S.moves*S.rounds; }
-function copyS(o){ var c=Object.assign({},o); c.names=((o&&o.names)||[]).slice(); return c; }
-function syncNames(){
-  if(!Array.isArray(S.names)) S.names=[];
-  while(S.names.length<S.moves) S.names.push('');
-  if(S.names.length>S.moves) S.names.length=S.moves;
-}
-function nameOf(m){ return (((S.names||[])[m-1])||'').trim(); }
+function copyS(o){ return Object.assign({},o); }
 function nextWork(i){
   for(var j=i+1;j<PLAN.seq.length;j++) if(PLAN.seq[j].t==='work') return PLAN.seq[j];
   return null;
-}
-function speechFor(i){
-  var s=PLAN.seq[i];
-  if(s.t==='work') return nameOf(s.m) || '운동';
-  if(s.t==='prep') return '준비';
-  var nx=nextWork(i), nm=nx?nameOf(nx.m):'';
-  return NAME[s.t]+(nm?', 다음 '+nm:'');
 }
 
 /* ─────────── engine ─────────── */
@@ -380,7 +357,7 @@ function loop(){
   if(e>=PLAN.total){ finish(); return; }
   var i=idxAt(e), cur=PLAN.seq[i], left=cur.end-e;
 
-  if(i!==lastPhase){ cue(cur.t, speechFor(i)); lastPhase=i; lastBeep=-1; }
+  if(i!==lastPhase){ cue(cur.t); lastPhase=i; lastBeep=-1; }
   var cd=Math.ceil(left);
   if(cd<=3 && cd>=1 && cd!==lastBeep){ lastBeep=cd; cue('tick'); }
 
@@ -401,14 +378,12 @@ function render(e,i){
   document.documentElement.style.setProperty('--accent', col);
 
   $('clock').textContent = finished ? fmt(PLAN.total) : fmt(left);
-  $('phase').textContent = finished ? '완료'
-      : !started ? '준비됨'
-      : (cur.t==='work' ? (nameOf(cur.m) || '운동') : NAME[cur.t]);
+  $('phase').textContent = finished ? '완료' : (started ? NAME[cur.t] : '준비됨');
   var sub;
   if(finished) sub = S.rounds+'라운드 · '+fmt(workSec())+' 운동';
   else if(started && cur.t!=='work'){
     var nx=nextWork(i);
-    sub = nx ? ('다음 · '+(nameOf(nx.m)||('동작 '+nx.m))+' · 라운드 '+nx.r+'/'+S.rounds)
+    sub = nx ? ('다음 · 동작 '+nx.m+'/'+S.moves+' · 라운드 '+nx.r+'/'+S.rounds)
              : ('라운드 '+cur.r+'/'+S.rounds);
   } else sub = '라운드 '+cur.r+'/'+S.rounds+' · 동작 '+cur.m+'/'+S.moves;
   $('sub').textContent = sub;
@@ -438,7 +413,6 @@ function buildRows(){
       if(k==='work'&&S[k]<20) nv=S[k]+(+b.dataset.d)*5;
       S[k]=Math.min(L[1],Math.max(L[0],nv));
       box.querySelector('.val').textContent=fmtv(k,S[k]);
-      if(k==='moves'){ syncNames(); drawNames(); }
       LS.set('it.settings',S); PLAN=buildPlan(S); markPreset(); render();
     });
   });
@@ -449,47 +423,17 @@ function paintRows(){
   });
 }
 
-/* ─────────── move names ─────────── */
-function drawNames(){
-  syncNames();
-  var box=$('namebox'); if(!box) return;
-  var h='<div class="nbhd"><span>동작 이름 <span style="opacity:.65">· 비워두면 번호로 안내</span></span>'+
-        '<button id="nclr">비우기</button></div>';
-  for(var i=0;i<S.moves;i++){
-    h+='<div class="nrow"><div class="nnum">'+(i+1)+'</div>'+
-       '<input type="text" maxlength="16" enterkeyhint="next" data-i="'+i+'" placeholder="동작 '+(i+1)+'"></div>';
-  }
-  box.innerHTML=h;
-  var ins=box.querySelectorAll('input');
-  ins.forEach(function(inp,ix){
-    inp.value=S.names[ix]||'';
-    inp.addEventListener('input',function(){
-      S.names[ix]=inp.value; LS.set('it.settings',S); markPreset(); render();
-    });
-    inp.addEventListener('keydown',function(ev){
-      if(ev.key==='Enter'){ ev.preventDefault(); if(ins[ix+1]) ins[ix+1].focus(); else inp.blur(); }
-      ev.stopPropagation();
-    });
-  });
-  $('nclr').addEventListener('click',function(){
-    S.names=S.names.map(function(){ return ''; });
-    LS.set('it.settings',S); drawNames(); markPreset(); render();
-  });
-}
 
 /* ─────────── presets ─────────── */
-function sameS(a,b){
-  if(!['prep','work','rest','moves','rounds','roundRest'].every(function(k){ return a[k]===b[k]; })) return false;
-  return (a.names||[]).join('|')===(b.names||[]).join('|');
-}
+function sameS(a,b){ return ['prep','work','rest','moves','rounds','roundRest'].every(function(k){ return a[k]===b[k]; }); }
 function drawPresets(){
   var w=$('psets'); w.innerHTML='';
   PS.forEach(function(p,ix){
     var b=document.createElement('button');
     b.className='pset'+(sameS(p.s,S)?' on':'');
     b.textContent=p.n;
-    b.addEventListener('click',function(){ S=copyS(p.s); syncNames(); LS.set('it.settings',S);
-      PLAN=buildPlan(S); paintRows(); drawNames(); drawPresets(); reset(false); });
+    b.addEventListener('click',function(){ S=copyS(p.s); LS.set('it.settings',S);
+      PLAN=buildPlan(S); paintRows(); drawPresets(); reset(false); });
     b.addEventListener('contextmenu',function(ev){ ev.preventDefault();
       if(confirm('"'+p.n+'" 프리셋을 지울까요?')){ PS.splice(ix,1); LS.set('it.presets',PS); drawPresets(); } });
     w.appendChild(b);
@@ -533,12 +477,12 @@ function say(txt){
     speechSynthesis.speak(u);
   }catch(e){}
 }
-function cue(kind, text){
+function cue(kind){
   if(SND==='off') return;
   if(kind==='tick'){ beep(760,0.09,0.2); return; }
   if(kind==='done'){ beep(660,0.16); setTimeout(function(){beep(880,0.16);},150);
     setTimeout(function(){beep(1175,0.34);},300); if(SND==='voice') setTimeout(function(){say('운동 완료');},700); return; }
-  if(SND==='voice'){ say(text || NAME[kind] || ''); beep(kind==='work'?990:520,0.12,0.18); }
+  if(SND==='voice'){ say(NAME[kind]||''); beep(kind==='work'?990:520,0.12,0.18); }
   else { if(kind==='work'){ beep(990,0.13); setTimeout(function(){beep(1320,0.17);},120); }
          else beep(480,0.22); }
 }
@@ -565,8 +509,7 @@ document.addEventListener('visibilitychange',function(){
 /* ─────────── records ─────────── */
 function saveSession(sec, done){
   sec=Math.round(sec); if(sec<30) return;
-  LOG.push({date:today(), sec:sec, rounds:S.rounds, moves:S.moves, work:S.work, rest:S.rest,
-            names:(S.names||[]).filter(function(x){ return (x||'').trim(); }), done:!!done, ts:Date.now()});
+  LOG.push({date:today(), sec:sec, rounds:S.rounds, moves:S.moves, work:S.work, rest:S.rest, done:!!done, ts:Date.now()});
   LS.set('it.log',LOG);
   drawCal();
 }
@@ -625,8 +568,7 @@ function drawCal(){
       '<div class="t"></div>'+
       '<div style="font-variant-numeric:tabular-nums;color:var(--dim);flex:none">'+fmt(x.sec)+'</div>'+
       '<button class="x" title="삭제">×</button>';
-    e.querySelector('.t').textContent = x.work+'초 × '+x.moves+'동작 × '+x.rounds+'라운드'+
-      ((x.names&&x.names.length)?' · '+x.names.join(', '):'')+(x.done?'':' · 중단');
+    e.querySelector('.t').textContent = x.work+'초 × '+x.moves+'동작 × '+x.rounds+'라운드'+(x.done?'':' · 중단');
     e.querySelector('.x').addEventListener('click',function(){
       LOG=LOG.filter(function(z){ return z.ts!==x.ts; }); LS.set('it.log',LOG); drawCal();
     });
@@ -698,7 +640,7 @@ document.addEventListener('keydown',function(e){
 });
 if('speechSynthesis' in window) speechSynthesis.onvoiceschanged=function(){ voices=speechSynthesis.getVoices(); };
 
-buildRows(); drawNames(); drawPresets(); drawSnd(); drawCal(); render();
+buildRows(); drawPresets(); drawSnd(); drawCal(); render();
 })();
 </script>
 </body>
